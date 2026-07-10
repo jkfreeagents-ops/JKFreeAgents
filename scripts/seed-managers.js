@@ -24,9 +24,15 @@ if (!Array.isArray(managers) || managers.length === 0) {
   process.exit(1)
 }
 
+const PIN_PATTERN = /^\d{4,}$/
+
 for (const [i, m] of managers.entries()) {
   if (!m.name || !m.email || !m.pin) {
     console.error(`Manager at index ${i} is missing a required field (name, email, pin).`)
+    process.exit(1)
+  }
+  if (!PIN_PATTERN.test(String(m.pin))) {
+    console.error(`Manager "${m.name}" has an invalid PIN — must be numeric and at least 4 digits.`)
     process.exit(1)
   }
 }
