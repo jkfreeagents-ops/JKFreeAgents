@@ -177,6 +177,21 @@ create table if not exists settings (
 );
 
 -- ----------------------------------------------------------------------------
+-- login_attempts
+-- Server-side rate limiting for manager PIN login (api/auth/login.js).
+-- One row per manager; failed_count resets to zero on a successful login;
+-- locked_until is set once failed_count crosses the threshold and blocks
+-- further attempts until it elapses.
+-- ----------------------------------------------------------------------------
+
+create table if not exists login_attempts (
+  manager_id   uuid primary key references managers(id) on delete cascade,
+  failed_count integer not null default 0,
+  locked_until timestamptz,
+  updated_at   timestamptz not null default now()
+);
+
+-- ----------------------------------------------------------------------------
 -- Row Level Security
 --
 -- service_role bypasses RLS entirely in Supabase, so all writes and any
@@ -194,12 +209,13 @@ alter table dropped_players  enable row level security;
 alter table bids             enable row level security;
 alter table history          enable row level security;
 alter table settings         enable row level security;
+alter table login_attempts   enable row level security;
 
 -- Explicit table privileges: only grant what the public view needs.
--- managers, bids, and settings get no anon/authenticated grants at all —
--- combined with RLS enabled + zero policies, that's a hard deny from the
--- browser regardless of a given project's default privileges.
-revoke all on managers, bids, settings from anon, authenticated;
+-- managers, bids, settings, and login_attempts get no anon/authenticated
+-- grants at all — combined with RLS enabled + zero policies, that's a hard
+-- deny from the browser regardless of a given project's default privileges.
+revoke all on managers, bids, settings, login_attempts from anon, authenticated;
 grant select on seasons, rosters, caps, dropped_players, history to anon, authenticated;
 
 create policy "public read seasons"

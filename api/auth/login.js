@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs'
 import { supabaseAdmin } from '../_lib/supabaseAdmin.js'
 import { signSession } from '../_lib/session.js'
+import { checkLockout, recordFailure, recordSuccess } from '../_lib/loginAttempts.js'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -12,6 +13,14 @@ export default async function handler(req, res) {
 
   if (!managerId || typeof managerId !== 'string' || !pin || typeof pin !== 'string') {
     return res.status(400).json({ error: 'managerId and pin are required' })
+  }
+
+  const lockout = await checkLockout(managerId)
+  if (lockout.locked) {
+    const unit = lockout.retryAfterMinutes === 1 ? 'minute' : 'minutes'
+    return res.status(429).json({
+      error: `Too many failed attempts, try again in ${lockout.retryAfterMinutes} ${unit}.`,
+    })
   }
 
   const { data: manager, error } = await supabaseAdmin
@@ -33,8 +42,11 @@ export default async function handler(req, res) {
 
   const pinMatches = await bcrypt.compare(pin, manager.pin_hash)
   if (!pinMatches) {
+    await recordFailure(managerId)
     return res.status(401).json({ error: 'Invalid manager or PIN' })
   }
+
+  await recordSuccess(managerId)
 
   const token = signSession({ sub: manager.id, role: 'manager' })
 

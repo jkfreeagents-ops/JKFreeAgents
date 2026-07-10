@@ -17,6 +17,9 @@ dist-ssr
 .env.*
 !.env.example
 
+# Real manager seed data (names/emails/plaintext PINs) — see managers.seed.example.js
+scripts/managers.seed.js
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
