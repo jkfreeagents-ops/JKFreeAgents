@@ -7,10 +7,12 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "hash-pin": "node scripts/hash-pin.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.2",
+    "bcryptjs": "^3.0.3",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-router-dom": "^7.18.1",

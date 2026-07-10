@@ -177,7 +177,13 @@ create table if not exists settings (
 );
 
 -- ----------------------------------------------------------------------------
--- Row Level Security — default deny. Policies added per-feature.
+-- Row Level Security
+--
+-- service_role bypasses RLS entirely in Supabase, so all writes and any
+-- sensitive reads (managers, bids, settings) happen through /api serverless
+-- functions using the service role key — never the anon key. The browser
+-- (anon/authenticated via the anon key) gets read-only access to exactly
+-- the tables the public league view needs, and nothing else.
 -- ----------------------------------------------------------------------------
 
 alter table seasons          enable row level security;
@@ -188,3 +194,45 @@ alter table dropped_players  enable row level security;
 alter table bids             enable row level security;
 alter table history          enable row level security;
 alter table settings         enable row level security;
+
+-- Explicit table privileges: only grant what the public view needs.
+-- managers, bids, and settings get no anon/authenticated grants at all —
+-- combined with RLS enabled + zero policies, that's a hard deny from the
+-- browser regardless of a given project's default privileges.
+revoke all on managers, bids, settings from anon, authenticated;
+grant select on seasons, rosters, caps, dropped_players, history to anon, authenticated;
+
+create policy "public read seasons"
+  on seasons for select to anon, authenticated using (true);
+
+create policy "public read rosters"
+  on rosters for select to anon, authenticated using (true);
+
+create policy "public read caps"
+  on caps for select to anon, authenticated using (true);
+
+create policy "public read dropped_players"
+  on dropped_players for select to anon, authenticated using (true);
+
+create policy "public read history"
+  on history for select to anon, authenticated using (true);
+
+-- managers, bids, settings: no policies — fully locked to service_role.
+-- bids especially must never be readable by anon/authenticated: sealed
+-- blind bidding depends on managers being unable to see each other's bids.
+
+-- ----------------------------------------------------------------------------
+-- public_managers view
+--
+-- Safe, public-readable subset of managers (no email, no pin_hash) — used
+-- by the login page's manager picker and to render manager names alongside
+-- rosters/history on the public league view. Views run with the privileges
+-- of their owner rather than the querying role, so this can read the
+-- locked-down managers table underneath while only ever exposing these
+-- three columns.
+-- ----------------------------------------------------------------------------
+
+create or replace view public_managers as
+  select id, name, color from managers;
+
+grant select on public_managers to anon, authenticated;

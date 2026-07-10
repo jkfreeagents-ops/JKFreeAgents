@@ -1,14 +1,32 @@
-import { Routes, Route, Link } from 'react-router-dom'
+import { Routes, Route, Link, useNavigate } from 'react-router-dom'
 import PublicLeague from './pages/PublicLeague'
 import ManagerLogin from './pages/ManagerLogin'
 import CommissionerDashboard from './pages/CommissionerDashboard'
+import { useAuth } from './context/AuthContext.jsx'
 
 function App() {
+  const { manager, logout } = useAuth()
+  const navigate = useNavigate()
+
+  function handleLogout() {
+    logout()
+    navigate('/')
+  }
+
   return (
     <>
       <nav>
         <Link to="/">League</Link>
-        <Link to="/login">Manager Login</Link>
+        {manager ? (
+          <>
+            <span>Logged in as {manager.name}</span>
+            <button type="button" onClick={handleLogout}>
+              Log out
+            </button>
+          </>
+        ) : (
+          <Link to="/login">Manager Login</Link>
+        )}
         <Link to="/commissioner">Commissioner</Link>
       </nav>
       <Routes>
