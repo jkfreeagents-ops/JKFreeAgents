@@ -60,8 +60,10 @@ create table if not exists managers (
 
 -- ----------------------------------------------------------------------------
 -- rosters
--- Current roster entries per season. A row is a player currently (or
--- formerly, if replaced by a trade/drop) held by a manager.
+-- Live roster state per season — one row per player currently held by a
+-- manager. A trade updates manager_id in place; a drop deletes the row
+-- entirely and records it in dropped_players instead, which is the source
+-- of truth for players no longer on any roster.
 -- ----------------------------------------------------------------------------
 
 create table if not exists rosters (
@@ -167,7 +169,9 @@ create index if not exists idx_history_season
 
 -- ----------------------------------------------------------------------------
 -- settings
--- Key/value store for commissioner PIN, resolution schedule, etc.
+-- Key/value store for commissioner PIN, resolution schedule, etc. Known
+-- keys: 'commissioner_pin_hash' (bcrypt hash, string) — set via
+-- scripts/set-commissioner-pin.js, read by api/auth/commissioner-login.js.
 -- ----------------------------------------------------------------------------
 
 create table if not exists settings (
@@ -192,6 +196,20 @@ create table if not exists login_attempts (
 );
 
 -- ----------------------------------------------------------------------------
+-- commissioner_login_attempts
+-- Same rate-limiting pattern as login_attempts, but for the single
+-- commissioner PIN (api/auth/commissioner-login.js) rather than a manager.
+-- Singleton row, always keyed 'commissioner'.
+-- ----------------------------------------------------------------------------
+
+create table if not exists commissioner_login_attempts (
+  id           text primary key default 'commissioner' check (id = 'commissioner'),
+  failed_count integer not null default 0,
+  locked_until timestamptz,
+  updated_at   timestamptz not null default now()
+);
+
+-- ----------------------------------------------------------------------------
 -- Row Level Security
 --
 -- service_role bypasses RLS entirely in Supabase, so all writes and any
@@ -201,21 +219,24 @@ create table if not exists login_attempts (
 -- the tables the public league view needs, and nothing else.
 -- ----------------------------------------------------------------------------
 
-alter table seasons          enable row level security;
-alter table managers         enable row level security;
-alter table rosters          enable row level security;
-alter table caps             enable row level security;
-alter table dropped_players  enable row level security;
-alter table bids             enable row level security;
-alter table history          enable row level security;
-alter table settings         enable row level security;
-alter table login_attempts   enable row level security;
+alter table seasons                   enable row level security;
+alter table managers                  enable row level security;
+alter table rosters                   enable row level security;
+alter table caps                      enable row level security;
+alter table dropped_players           enable row level security;
+alter table bids                      enable row level security;
+alter table history                   enable row level security;
+alter table settings                  enable row level security;
+alter table login_attempts            enable row level security;
+alter table commissioner_login_attempts enable row level security;
 
 -- Explicit table privileges: only grant what the public view needs.
--- managers, bids, settings, and login_attempts get no anon/authenticated
--- grants at all — combined with RLS enabled + zero policies, that's a hard
--- deny from the browser regardless of a given project's default privileges.
-revoke all on managers, bids, settings, login_attempts from anon, authenticated;
+-- managers, bids, settings, and both login_attempts tables get no
+-- anon/authenticated grants at all — combined with RLS enabled + zero
+-- policies, that's a hard deny from the browser regardless of a given
+-- project's default privileges.
+revoke all on managers, bids, settings, login_attempts, commissioner_login_attempts
+  from anon, authenticated;
 grant select on seasons, rosters, caps, dropped_players, history to anon, authenticated;
 
 create policy "public read seasons"
