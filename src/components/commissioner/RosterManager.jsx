@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabaseClient'
-import { commissionerFetch } from '../../lib/api'
+import { authFetch } from '../../lib/api'
 
 function RosterManager({ seasonId, managers, token }) {
   const [rosters, setRosters] = useState([])
@@ -39,7 +39,7 @@ function RosterManager({ seasonId, managers, token }) {
     event.preventDefault()
     setActionError('')
     try {
-      await commissionerFetch('/api/commissioner/roster', token, {
+      await authFetch('/api/commissioner/roster', token, {
         method: 'POST',
         body: JSON.stringify({
           seasonId,
@@ -68,7 +68,7 @@ function RosterManager({ seasonId, managers, token }) {
   async function handleSaveEdit(rosterId) {
     setActionError('')
     try {
-      await commissionerFetch('/api/commissioner/roster', token, {
+      await authFetch('/api/commissioner/roster', token, {
         method: 'PATCH',
         body: JSON.stringify({
           id: rosterId,
@@ -88,7 +88,7 @@ function RosterManager({ seasonId, managers, token }) {
     if (!window.confirm('Remove this roster entry? This cannot be undone.')) return
     setActionError('')
     try {
-      await commissionerFetch('/api/commissioner/roster', token, {
+      await authFetch('/api/commissioner/roster', token, {
         method: 'DELETE',
         body: JSON.stringify({ id: rosterId }),
       })
@@ -103,7 +103,7 @@ function RosterManager({ seasonId, managers, token }) {
     if (!toManagerId) return
     setActionError('')
     try {
-      await commissionerFetch('/api/commissioner/trade', token, {
+      await authFetch('/api/commissioner/trade', token, {
         method: 'POST',
         body: JSON.stringify({ rosterId, toManagerId }),
       })
@@ -117,7 +117,7 @@ function RosterManager({ seasonId, managers, token }) {
     if (!window.confirm('Drop this player to the waiver pool?')) return
     setActionError('')
     try {
-      await commissionerFetch('/api/commissioner/drop', token, {
+      await authFetch('/api/commissioner/drop', token, {
         method: 'POST',
         body: JSON.stringify({ rosterId }),
       })

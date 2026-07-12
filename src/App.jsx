@@ -2,6 +2,7 @@ import { Routes, Route, Link, useNavigate } from 'react-router-dom'
 import PublicLeague from './pages/PublicLeague'
 import ManagerLogin from './pages/ManagerLogin'
 import CommissionerDashboard from './pages/CommissionerDashboard'
+import Bids from './pages/Bids'
 import { useAuth } from './context/AuthContext.jsx'
 
 function App() {
@@ -19,6 +20,7 @@ function App() {
         <Link to="/">League</Link>
         {manager ? (
           <>
+            <Link to="/bids">My Bids</Link>
             <span>Logged in as {manager.name}</span>
             <button type="button" onClick={handleLogout}>
               Log out
@@ -32,6 +34,7 @@ function App() {
       <Routes>
         <Route path="/" element={<PublicLeague />} />
         <Route path="/login" element={<ManagerLogin />} />
+        <Route path="/bids" element={<Bids />} />
         <Route path="/commissioner" element={<CommissionerDashboard />} />
       </Routes>
     </>

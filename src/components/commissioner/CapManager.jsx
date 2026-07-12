@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabaseClient'
-import { commissionerFetch } from '../../lib/api'
+import { authFetch } from '../../lib/api'
 
 function CapManager({ seasonId, managers, token }) {
   const [caps, setCaps] = useState([])
@@ -36,7 +36,7 @@ function CapManager({ seasonId, managers, token }) {
       return
     }
     try {
-      await commissionerFetch('/api/commissioner/cap', token, {
+      await authFetch('/api/commissioner/cap', token, {
         method: 'POST',
         body: JSON.stringify({ seasonId, managerId, amount }),
       })

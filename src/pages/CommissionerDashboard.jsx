@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { supabase } from '../lib/supabaseClient'
 import RosterManager from '../components/commissioner/RosterManager.jsx'
 import CapManager from '../components/commissioner/CapManager.jsx'
+import ResolveAuction from '../components/commissioner/ResolveAuction.jsx'
 
 function CommissionerLoginForm() {
   const [pin, setPin] = useState('')
@@ -118,6 +119,7 @@ function CommissionerDashboardContent() {
           </p>
           <RosterManager seasonId={season.id} managers={managers} token={commissionerToken} />
           <CapManager seasonId={season.id} managers={managers} token={commissionerToken} />
+          <ResolveAuction seasonId={season.id} managers={managers} token={commissionerToken} />
         </>
       )}
     </section>

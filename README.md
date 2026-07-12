@@ -28,6 +28,7 @@ supabase/schema.sql       Full Postgres schema — run in Supabase SQL editor
    - `SUPABASE_SERVICE_ROLE_KEY` — same page (server-side only, used by `/api` functions)
    - `SESSION_SECRET` — random string used to sign manager session tokens; generate with `openssl rand -base64 32`
    - `RESEND_API_KEY` — from Resend dashboard
+   - `RESEND_FROM_EMAIL` — must be on a domain verified in Resend (or `onboarding@resend.dev` for testing)
 4. Seed your managers (see Scripts below), then run the dev server:
    ```
    npm run dev
@@ -49,4 +50,6 @@ Deployed on Vercel. Set the same environment variables in the Vercel project set
 
 ## Status
 
-Manager PIN login and the commissioner dashboard (roster add/edit/delete, cap adjustment, trades, drops) are in place. Remaining business logic (sealed blind bidding, auction resolution, keeper rollover, email notifications) is being built out feature by feature.
+Manager PIN login, the commissioner dashboard (roster add/edit/delete, cap adjustment, trades, drops), sealed blind bid submission/cancellation, and auction resolution (highest bid wins, timestamp tiebreaker, dropper refunds, Resend result emails) are all in place. Remaining: keeper rollover between seasons and scheduled (Thursday 10am ET) auto-resolution — resolution today is commissioner-triggered only, via the dashboard's "Resolve Auction Now" button.
+
+Note on the "$2 consolation pickup" rule: losing bidders are told by email that they're eligible, but nothing in the code enforces the $2 price or gates who can bid — a consolation pickup is just a normal bid submission on a still-available waiver player. Flag it if you want that enforced (e.g. a special bid type, or blocking non-eligible managers from claiming at that price).

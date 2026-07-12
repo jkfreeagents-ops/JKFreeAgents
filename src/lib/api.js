@@ -1,6 +1,7 @@
-// Fetch wrapper for commissioner-only /api endpoints — attaches the bearer
-// token and normalizes error handling so call sites don't repeat it.
-export async function commissionerFetch(path, token, options = {}) {
+// Fetch wrapper for authenticated /api endpoints (manager or commissioner) —
+// attaches the bearer token and normalizes error handling so call sites
+// don't repeat it.
+export async function authFetch(path, token, options = {}) {
   const res = await fetch(path, {
     ...options,
     headers: {
