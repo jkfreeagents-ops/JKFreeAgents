@@ -29,6 +29,7 @@ supabase/schema.sql       Full Postgres schema — run in Supabase SQL editor
    - `SESSION_SECRET` — random string used to sign manager session tokens; generate with `openssl rand -base64 32`
    - `RESEND_API_KEY` — from Resend dashboard
    - `RESEND_FROM_EMAIL` — must be on a domain verified in Resend (or `onboarding@resend.dev` for testing)
+   - `CRON_SECRET` — random string; set it in Vercel project settings too, and Vercel automatically authenticates its own cron requests with it. Generate with `openssl rand -base64 32`
 4. Seed your managers (see Scripts below), then run the dev server:
    ```
    npm run dev
@@ -48,8 +49,13 @@ Deployed on Vercel. Set the same environment variables in the Vercel project set
 
 **Vite is pinned to the 7.x line** (`^7.3.6`, plain Rollup/esbuild pipeline). Vite 8's default bundler (rolldown/oxc) was silently dropping most of the app from `vite build`'s output in this environment — the dev server rendered everything correctly, but the production bundle was missing entire pages, with no build error or warning. If you ever bump Vite past 8.0, rebuild and grep `dist/assets/*.js` for a string unique to a deep component (not just `npm run build` succeeding) before trusting it.
 
+**Scheduled resolution** ([`vercel.json`](vercel.json)) runs `api/cron/resolve.js` Thursdays at `0 14 * * 4` (14:00 UTC). Vercel Cron schedules are fixed UTC — there's no per-job timezone or DST awareness — so `14:00 UTC` is 10am ET during EDT (roughly mid-March to early November) but 9am ET once the NFL season runs into EST (early November on). A typical fantasy season crosses that boundary, so pick a schedule that matches when it matters most to you, or update `vercel.json` when DST flips and redeploy. Vercel's Hobby plan also limits cron jobs to once/day and doesn't guarantee exact-minute timing.
+
 ## Status
 
-Manager PIN login, the commissioner dashboard (roster add/edit/delete, cap adjustment, trades, drops), sealed blind bid submission/cancellation, and auction resolution (highest bid wins, timestamp tiebreaker, dropper refunds, Resend result emails) are all in place. Remaining: keeper rollover between seasons and scheduled (Thursday 10am ET) auto-resolution — resolution today is commissioner-triggered only, via the dashboard's "Resolve Auction Now" button.
+Manager PIN login; the commissioner dashboard (roster add/edit/delete, cap adjustment, trades, drops, keeper rollover); sealed blind bid submission/cancellation; auction resolution (highest bid wins, timestamp tiebreaker, dropper refunds, Resend result emails), both commissioner-triggered and on the Thursday cron; and the public league view (rosters, cap balances, waiver pool, transaction history, active-auction count) are all in place.
 
-Note on the "$2 consolation pickup" rule: losing bidders are told by email that they're eligible, but nothing in the code enforces the $2 price or gates who can bid — a consolation pickup is just a normal bid submission on a still-available waiver player. Flag it if you want that enforced (e.g. a special bid type, or blocking non-eligible managers from claiming at that price).
+Notes on judgment calls made along the way:
+- **"$2 consolation pickup"**: losing bidders are told by email that they're eligible, but nothing in the code enforces the $2 price or gates who can bid — a consolation pickup is just a normal bid submission on a still-available waiver player.
+- **Keeper rollover**: players not selected as keepers are inserted into the *new* season's `dropped_players` (waiver pool) rather than discarded, so the new season starts with a browsable, biddable pool instead of an empty one. `kept_count` isn't explicitly "reset" anywhere — a returned-to-pool player simply has no roster row in the new season, so if a manager re-acquires and later keeps them, their keeper count starts fresh at 0 by construction.
+- **Public active-auction count**: `public_active_bid_counts` (a Postgres view, see schema) exposes only `count(distinct player_name)` of open bids per season — never bid amounts or bidder identity. The underlying `bids` table stays fully locked to service-role.

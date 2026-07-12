@@ -273,3 +273,20 @@ create or replace view public_managers as
   select id, name, color from managers;
 
 grant select on public_managers to anon, authenticated;
+
+-- ----------------------------------------------------------------------------
+-- public_active_bid_counts view
+--
+-- Exposes only a per-season count of distinct players with an open bid —
+-- for the public league view's "N players under active auction" stat.
+-- Never exposes bid amounts or manager identity; the underlying bids table
+-- stays fully locked so sealed bidding can't be inferred from here.
+-- ----------------------------------------------------------------------------
+
+create or replace view public_active_bid_counts as
+  select season_id, count(distinct player_name) as active_count
+  from bids
+  where status = 'open'
+  group by season_id;
+
+grant select on public_active_bid_counts to anon, authenticated;

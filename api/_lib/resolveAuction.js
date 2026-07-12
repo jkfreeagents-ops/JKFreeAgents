@@ -1,0 +1,238 @@
+import { supabaseAdmin } from './supabaseAdmin.js'
+import { sendEmail } from './email.js'
+import { groupOpenBidsByPlayer } from './bidResolution.js'
+
+// Resolves every open bid for a season: highest bid wins each player
+// (timestamp tiebreaker), loser bids are marked lost, the winner's cap is
+// charged, and — for waiver-pool players — the original dropper is
+// refunded min(winning bid, orig_salary) and the pool entry is marked
+// claimed. Sends one results email per manager via Resend.
+//
+// Idempotent-ish: only 'open' bids are touched, so a retry after a partial
+// failure just picks up whatever's still open. Not wrapped in a DB
+// transaction — writes are sequential, matching the rest of the
+// commissioner endpoints in this codebase.
+//
+// Shared by the commissioner's manual "Resolve Auction Now" button
+// (api/commissioner/resolve.js) and the Thursday cron trigger
+// (api/cron/resolve.js) so both paths run identical logic.
+export async function resolveAuction(seasonId) {
+  const { data: openBids, error: bidsError } = await supabaseAdmin
+    .from('bids')
+    .select('*')
+    .eq('season_id', seasonId)
+    .eq('status', 'open')
+
+  if (bidsError) {
+    console.error('resolveAuction bids lookup failed', bidsError)
+    throw new Error('Resolution failed')
+  }
+
+  if (!openBids || openBids.length === 0) {
+    return { resolved: 0, results: [], emails: [], message: 'No open bids to resolve' }
+  }
+
+  // Sorts each player's bids highest-amount-first (earliest submitted_at
+  // breaking ties) — the first entry per group is the winner.
+  const groups = groupOpenBidsByPlayer(openBids)
+
+  const results = []
+  const managerResults = new Map()
+
+  function recordFor(managerId, key, entry) {
+    if (!managerResults.has(managerId)) managerResults.set(managerId, { won: [], lost: [], refunds: [] })
+    managerResults.get(managerId)[key].push(entry)
+  }
+
+  for (const [playerName, bids] of groups) {
+    const [winnerBid, ...loserBids] = bids
+
+    const { error: rosterInsertError } = await supabaseAdmin.from('rosters').insert({
+      season_id: seasonId,
+      manager_id: winnerBid.manager_id,
+      player_name: winnerBid.player_name,
+      position: winnerBid.position,
+      salary: winnerBid.amount,
+    })
+
+    if (rosterInsertError) {
+      console.error(`resolveAuction roster insert failed for "${playerName}"`, rosterInsertError)
+      continue
+    }
+
+    const { data: winnerCap, error: winnerCapError } = await supabaseAdmin
+      .from('caps')
+      .select('amount')
+      .eq('season_id', seasonId)
+      .eq('manager_id', winnerBid.manager_id)
+      .maybeSingle()
+
+    if (winnerCapError) {
+      console.error(`resolveAuction winner cap lookup failed for "${playerName}"`, winnerCapError)
+    } else if (winnerCap) {
+      await supabaseAdmin
+        .from('caps')
+        .update({ amount: winnerCap.amount - winnerBid.amount })
+        .eq('season_id', seasonId)
+        .eq('manager_id', winnerBid.manager_id)
+    }
+
+    await supabaseAdmin.from('bids').update({ status: 'won' }).eq('id', winnerBid.id)
+
+    let refundAmount = null
+    let refundManagerId = null
+
+    if (winnerBid.dropped_player_id) {
+      const { data: droppedPlayer, error: droppedPlayerError } = await supabaseAdmin
+        .from('dropped_players')
+        .select('orig_salary, dropped_by_id, picked_up')
+        .eq('id', winnerBid.dropped_player_id)
+        .maybeSingle()
+
+      if (droppedPlayerError) {
+        console.error(`resolveAuction dropped_player lookup failed for "${playerName}"`, droppedPlayerError)
+      } else if (droppedPlayer && !droppedPlayer.picked_up) {
+        refundAmount = Math.min(winnerBid.amount, droppedPlayer.orig_salary)
+        refundManagerId = droppedPlayer.dropped_by_id
+
+        const { data: dropperCap, error: dropperCapError } = await supabaseAdmin
+          .from('caps')
+          .select('amount')
+          .eq('season_id', seasonId)
+          .eq('manager_id', refundManagerId)
+          .maybeSingle()
+
+        if (dropperCapError) {
+          console.error(`resolveAuction dropper cap lookup failed for "${playerName}"`, dropperCapError)
+        } else if (dropperCap) {
+          await supabaseAdmin
+            .from('caps')
+            .update({ amount: dropperCap.amount + refundAmount })
+            .eq('season_id', seasonId)
+            .eq('manager_id', refundManagerId)
+        }
+
+        await supabaseAdmin.from('dropped_players').update({ picked_up: true }).eq('id', winnerBid.dropped_player_id)
+      }
+    }
+
+    await supabaseAdmin.from('history').insert({
+      season_id: seasonId,
+      manager_id: winnerBid.manager_id,
+      type: 'auction_win',
+      description: `${playerName} awarded for $${winnerBid.amount}`,
+    })
+
+    recordFor(winnerBid.manager_id, 'won', { playerName, amount: winnerBid.amount })
+
+    if (refundAmount != null) {
+      await supabaseAdmin.from('history').insert({
+        season_id: seasonId,
+        manager_id: refundManagerId,
+        type: 'auction_refund',
+        description: `Refunded $${refundAmount} for ${playerName} (claimed by another manager)`,
+      })
+      recordFor(refundManagerId, 'refunds', { playerName, amount: refundAmount })
+    }
+
+    for (const loserBid of loserBids) {
+      await supabaseAdmin.from('bids').update({ status: 'lost' }).eq('id', loserBid.id)
+      recordFor(loserBid.manager_id, 'lost', {
+        playerName,
+        amount: loserBid.amount,
+        winningAmount: winnerBid.amount,
+      })
+    }
+
+    results.push({
+      playerName,
+      winner: { managerId: winnerBid.manager_id, amount: winnerBid.amount },
+      losers: loserBids.map((b) => ({ managerId: b.manager_id, amount: b.amount })),
+      refund: refundAmount != null ? { managerId: refundManagerId, amount: refundAmount } : null,
+    })
+  }
+
+  await supabaseAdmin.from('history').insert({
+    season_id: seasonId,
+    manager_id: null,
+    type: 'auction_resolved',
+    description: `Auction resolved: ${results.length} player(s) awarded`,
+  })
+
+  const { data: allManagers, error: managersError } = await supabaseAdmin.from('managers').select('id, name, email')
+
+  const emails = []
+
+  if (managersError) {
+    console.error('resolveAuction managers lookup for email failed', managersError)
+  } else {
+    for (const manager of allManagers) {
+      const outcome = managerResults.get(manager.id)
+      const html = buildResolutionEmailHtml({ manager, outcome, results })
+      const sendResult = await sendEmail({ to: manager.email, subject: 'Waiver auction results', html })
+      emails.push({ managerId: manager.id, ...sendResult })
+    }
+  }
+
+  return { resolved: results.length, results, emails }
+}
+
+export function buildResolutionEmailHtml({ manager, outcome, results }) {
+  const won = outcome?.won ?? []
+  const lost = outcome?.lost ?? []
+  const refunds = outcome?.refunds ?? []
+
+  const sections = []
+
+  if (won.length > 0) {
+    sections.push(
+      `<h3>You won:</h3><ul>${won.map((w) => `<li>${escapeHtml(w.playerName)} — $${w.amount}</li>`).join('')}</ul>`,
+    )
+  }
+
+  if (lost.length > 0) {
+    sections.push(
+      `<h3>You lost:</h3><ul>${lost
+        .map((l) => `<li>${escapeHtml(l.playerName)} — your bid $${l.amount}, winning bid $${l.winningAmount}</li>`)
+        .join(
+          '',
+        )}</ul><p>You're eligible for a $2 consolation pickup on any player still available in the waiver pool.</p>`,
+    )
+  }
+
+  if (refunds.length > 0) {
+    sections.push(
+      `<h3>Refunds:</h3><ul>${refunds
+        .map((r) => `<li>$${r.amount} for ${escapeHtml(r.playerName)} (claimed by another manager)</li>`)
+        .join('')}</ul>`,
+    )
+  }
+
+  if (sections.length === 0) {
+    sections.push('<p>You had no bids in this cycle.</p>')
+  }
+
+  const summaryRows = results
+    .map(
+      (r) =>
+        `<tr><td>${escapeHtml(r.playerName)}</td><td>$${r.winner.amount}</td><td>${r.losers.length} other bid(s)</td></tr>`,
+    )
+    .join('')
+
+  return `
+    <p>Hi ${escapeHtml(manager.name)},</p>
+    ${sections.join('')}
+    <h3>Full results</h3>
+    <table border="1" cellpadding="4" cellspacing="0">
+      <thead><tr><th>Player</th><th>Winning bid</th><th>Competing bids</th></tr></thead>
+      <tbody>${summaryRows}</tbody>
+    </table>
+  `
+}
+
+function escapeHtml(str) {
+  return String(str).replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  )
+}
