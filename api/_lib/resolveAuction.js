@@ -166,15 +166,22 @@ export async function resolveAuction(seasonId) {
   if (managersError) {
     console.error('resolveAuction managers lookup for email failed', managersError)
   } else {
+    // Resend caps at 10 requests/second — a tight sequential loop over a
+    // dozen-plus managers can outrun that, so space sends out a bit.
     for (const manager of allManagers) {
       const outcome = managerResults.get(manager.id)
       const html = buildResolutionEmailHtml({ manager, outcome, results })
       const sendResult = await sendEmail({ to: manager.email, subject: 'Waiver auction results', html })
       emails.push({ managerId: manager.id, ...sendResult })
+      await sleep(120)
     }
   }
 
   return { resolved: results.length, results, emails }
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 export function buildResolutionEmailHtml({ manager, outcome, results }) {
