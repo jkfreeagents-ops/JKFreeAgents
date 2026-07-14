@@ -1,18 +1,49 @@
 import { supabaseAdmin } from '../_lib/supabaseAdmin.js'
 import { requireRole } from '../_lib/requireRole.js'
 
-// Sealed blind bid submission. A bid targets either a waiver-pool player
-// (droppedPlayerId set, refund math keyed off that row's orig_salary) or a
-// pure free agent nobody has rostered this season (droppedPlayerId omitted).
+// Single endpoint for all sealed-bid actions a manager can take — merged
+// from separate submit/cancel/mine files to stay under Vercel's Hobby
+// plan's 12-serverless-function-per-deployment limit. GET = list your own
+// bids, POST = submit a bid, DELETE = cancel your own open bid.
 export default async function handler(req, res) {
   const session = requireRole(req, res, 'manager')
   if (!session) return
 
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST')
-    return res.status(405).json({ error: 'Method not allowed' })
+  if (req.method === 'GET') return listMine(req, res, session)
+  if (req.method === 'POST') return submitBid(req, res, session)
+  if (req.method === 'DELETE') return cancelBid(req, res, session)
+
+  res.setHeader('Allow', 'GET, POST, DELETE')
+  return res.status(405).json({ error: 'Method not allowed' })
+}
+
+async function listMine(req, res, session) {
+  const managerId = session.sub
+  const { seasonId } = req.query ?? {}
+
+  if (!seasonId || typeof seasonId !== 'string') {
+    return res.status(400).json({ error: 'seasonId is required' })
   }
 
+  const { data, error } = await supabaseAdmin
+    .from('bids')
+    .select('*')
+    .eq('season_id', seasonId)
+    .eq('manager_id', managerId)
+    .order('submitted_at', { ascending: false })
+
+  if (error) {
+    console.error('bids/mine lookup failed', error)
+    return res.status(500).json({ error: 'Could not load bids' })
+  }
+
+  return res.status(200).json({ bids: data })
+}
+
+// A bid targets either a waiver-pool player (droppedPlayerId set, refund
+// math keyed off that row's orig_salary) or a pure free agent nobody has
+// rostered this season (droppedPlayerId omitted).
+async function submitBid(req, res, session) {
   const managerId = session.sub
   const { seasonId, playerName, position, amount, droppedPlayerId } = req.body ?? {}
 
@@ -132,4 +163,41 @@ export default async function handler(req, res) {
   }
 
   return res.status(201).json({ bid })
+}
+
+// Managers can cancel their own bids any time before resolution — once a
+// bid is 'won'/'lost'/'cancelled' it's no longer eligible.
+async function cancelBid(req, res, session) {
+  const managerId = session.sub
+  const { bidId } = req.body ?? {}
+
+  if (!bidId) {
+    return res.status(400).json({ error: 'bidId is required' })
+  }
+
+  const { data: bid, error: fetchError } = await supabaseAdmin
+    .from('bids')
+    .select('id, manager_id, status')
+    .eq('id', bidId)
+    .maybeSingle()
+
+  if (fetchError) {
+    console.error('bid cancel lookup failed', fetchError)
+    return res.status(500).json({ error: 'Cancel failed' })
+  }
+  if (!bid || bid.manager_id !== managerId) {
+    return res.status(404).json({ error: 'Bid not found' })
+  }
+  if (bid.status !== 'open') {
+    return res.status(400).json({ error: 'Only open bids can be cancelled' })
+  }
+
+  const { error: updateError } = await supabaseAdmin.from('bids').update({ status: 'cancelled' }).eq('id', bidId)
+
+  if (updateError) {
+    console.error('bid cancel update failed', updateError)
+    return res.status(500).json({ error: 'Cancel failed' })
+  }
+
+  return res.status(200).json({ ok: true })
 }

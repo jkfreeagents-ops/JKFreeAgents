@@ -23,7 +23,7 @@ function BidsContent() {
     async (seasonId) => {
       if (!seasonId) return
       try {
-        const { bids } = await authFetch(`/api/bids/mine?seasonId=${encodeURIComponent(seasonId)}`, token)
+        const { bids } = await authFetch(`/api/bids?seasonId=${encodeURIComponent(seasonId)}`, token)
         setMyBids(bids)
       } catch (err) {
         setLoadError(err.message)
@@ -111,7 +111,7 @@ function BidsContent() {
 
     setSubmitting(true)
     try {
-      await authFetch('/api/bids/submit', token, {
+      await authFetch('/api/bids', token, {
         method: 'POST',
         body: JSON.stringify({
           seasonId: season.id,
@@ -136,8 +136,8 @@ function BidsContent() {
   async function handleCancel(bidId) {
     setActionError('')
     try {
-      await authFetch('/api/bids/cancel', token, {
-        method: 'POST',
+      await authFetch('/api/bids', token, {
+        method: 'DELETE',
         body: JSON.stringify({ bidId }),
       })
       await loadMyBids(season.id)

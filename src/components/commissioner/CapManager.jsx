@@ -36,9 +36,9 @@ function CapManager({ seasonId, managers, token }) {
       return
     }
     try {
-      await authFetch('/api/commissioner/cap', token, {
+      await authFetch('/api/commissioner/actions', token, {
         method: 'POST',
-        body: JSON.stringify({ seasonId, managerId, amount }),
+        body: JSON.stringify({ action: 'cap', seasonId, managerId, amount }),
       })
       await loadCaps()
     } catch (err) {

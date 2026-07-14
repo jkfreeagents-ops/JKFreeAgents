@@ -103,9 +103,9 @@ function RosterManager({ seasonId, managers, token }) {
     if (!toManagerId) return
     setActionError('')
     try {
-      await authFetch('/api/commissioner/trade', token, {
+      await authFetch('/api/commissioner/actions', token, {
         method: 'POST',
-        body: JSON.stringify({ rosterId, toManagerId }),
+        body: JSON.stringify({ action: 'trade', rosterId, toManagerId }),
       })
       await loadRosters()
     } catch (err) {
@@ -117,9 +117,9 @@ function RosterManager({ seasonId, managers, token }) {
     if (!window.confirm('Drop this player to the waiver pool?')) return
     setActionError('')
     try {
-      await authFetch('/api/commissioner/drop', token, {
+      await authFetch('/api/commissioner/actions', token, {
         method: 'POST',
-        body: JSON.stringify({ rosterId }),
+        body: JSON.stringify({ action: 'drop', rosterId }),
       })
       await loadRosters()
     } catch (err) {
