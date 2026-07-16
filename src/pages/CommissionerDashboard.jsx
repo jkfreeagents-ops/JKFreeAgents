@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabaseClient'
 import RosterManager from '../components/commissioner/RosterManager.jsx'
 import CapManager from '../components/commissioner/CapManager.jsx'
 import ResolveAuction from '../components/commissioner/ResolveAuction.jsx'
+import MergeBidNames from '../components/commissioner/MergeBidNames.jsx'
 import KeeperRollover from '../components/commissioner/KeeperRollover.jsx'
 
 function CommissionerLoginForm() {
@@ -121,6 +122,7 @@ function CommissionerDashboardContent() {
           <RosterManager seasonId={season.id} managers={managers} token={commissionerToken} />
           <CapManager seasonId={season.id} managers={managers} token={commissionerToken} />
           <ResolveAuction seasonId={season.id} managers={managers} token={commissionerToken} />
+          <MergeBidNames seasonId={season.id} token={commissionerToken} />
           <KeeperRollover seasonId={season.id} managers={managers} token={commissionerToken} />
         </>
       )}
