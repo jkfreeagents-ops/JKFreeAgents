@@ -45,7 +45,9 @@ Note: `npm run dev` only serves the Vite frontend. To exercise `/api` routes (lo
 
 ## Deployment
 
-Deployed on Vercel. Set the same environment variables in the Vercel project settings (Production + Preview). `/api` routes deploy automatically as serverless functions.
+Deployed on Vercel: [jkfreeagents.com](https://jkfreeagents.com) (`www.jkfreeagents.com` is canonical; the apex 308-redirects to it; `jk-free-agents.vercel.app` still works too). Set the same environment variables in the Vercel project settings (Production + Preview). `/api` routes deploy automatically as serverless functions.
+
+Sending domain for Resend is `jkfreeagents.com`, verified via DNS (MX/TXT records) at the registrar — `RESEND_FROM_EMAIL` is `noreply@jkfreeagents.com`.
 
 **Vite is pinned to the 7.x line** (`^7.3.6`, plain Rollup/esbuild pipeline). Vite 8's default bundler (rolldown/oxc) was silently dropping most of the app from `vite build`'s output in this environment — the dev server rendered everything correctly, but the production bundle was missing entire pages, with no build error or warning. If you ever bump Vite past 8.0, rebuild and grep `dist/assets/*.js` for a string unique to a deep component (not just `npm run build` succeeding) before trusting it.
 
