@@ -53,7 +53,7 @@ Deployed on Vercel. Set the same environment variables in the Vercel project set
 
 ## Status
 
-Manager PIN login; the commissioner dashboard (roster add/edit/delete, cap adjustment, trades, drops, keeper rollover); sealed blind bid submission/cancellation; auction resolution (highest bid wins, timestamp tiebreaker, dropper refunds, Resend result emails), both commissioner-triggered and on the Thursday cron; and the public league view (rosters, cap balances, waiver pool, transaction history, active-auction count) are all in place.
+Manager PIN login (with self-service PIN change at `/change-pin`); the commissioner dashboard (roster add/edit/delete, cap adjustment, trades, drops, keeper rollover); sealed blind bid submission/cancellation; auction resolution (highest bid wins, timestamp tiebreaker, dropper refunds, Resend result emails), both commissioner-triggered and on the Thursday cron; and the public league view (rosters, cap balances, waiver pool, transaction history, active-auction count) are all in place. Deployed and live.
 
 Notes on judgment calls made along the way:
 - **"$2 consolation pickup"**: losing bidders are told by email that they're eligible, but nothing in the code enforces the $2 price or gates who can bid — a consolation pickup is just a normal bid submission on a still-available waiver player.

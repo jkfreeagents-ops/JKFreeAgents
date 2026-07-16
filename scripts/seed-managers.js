@@ -8,6 +8,7 @@
 import 'dotenv/config'
 import bcrypt from 'bcryptjs'
 import { supabaseAdmin } from '../api/_lib/supabaseAdmin.js'
+import { PIN_PATTERN } from '../api/_lib/pin.js'
 
 let managers
 try {
@@ -23,8 +24,6 @@ if (!Array.isArray(managers) || managers.length === 0) {
   console.error('scripts/managers.seed.js must export a non-empty array of managers.')
   process.exit(1)
 }
-
-const PIN_PATTERN = /^\d{4,}$/
 
 for (const [i, m] of managers.entries()) {
   if (!m.name || !m.email || !m.pin) {

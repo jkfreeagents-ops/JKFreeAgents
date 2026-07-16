@@ -3,6 +3,7 @@ import PublicLeague from './pages/PublicLeague'
 import ManagerLogin from './pages/ManagerLogin'
 import CommissionerDashboard from './pages/CommissionerDashboard'
 import Bids from './pages/Bids'
+import ChangePin from './pages/ChangePin'
 import { useAuth } from './context/AuthContext.jsx'
 
 function App() {
@@ -21,6 +22,7 @@ function App() {
         {manager ? (
           <>
             <Link to="/bids">My Bids</Link>
+            <Link to="/change-pin">Change PIN</Link>
             <span>Logged in as {manager.name}</span>
             <button type="button" onClick={handleLogout}>
               Log out
@@ -35,6 +37,7 @@ function App() {
         <Route path="/" element={<PublicLeague />} />
         <Route path="/login" element={<ManagerLogin />} />
         <Route path="/bids" element={<Bids />} />
+        <Route path="/change-pin" element={<ChangePin />} />
         <Route path="/commissioner" element={<CommissionerDashboard />} />
       </Routes>
     </>

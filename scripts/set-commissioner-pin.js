@@ -6,9 +6,9 @@
 import 'dotenv/config'
 import bcrypt from 'bcryptjs'
 import { supabaseAdmin } from '../api/_lib/supabaseAdmin.js'
+import { PIN_PATTERN } from '../api/_lib/pin.js'
 
 const pin = process.argv[2]
-const PIN_PATTERN = /^\d{4,}$/
 
 if (!pin || !PIN_PATTERN.test(pin)) {
   console.error('Usage: npm run set-commissioner-pin -- <pin>  (numeric, at least 4 digits)')
