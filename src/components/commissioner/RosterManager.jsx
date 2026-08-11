@@ -8,7 +8,7 @@ function RosterManager({ seasonId, managers, token }) {
   const [actionError, setActionError] = useState('')
   const [editingId, setEditingId] = useState(null)
   const [editValues, setEditValues] = useState({ playerName: '', position: '', salary: '' })
-  const [tradeTarget, setTradeTarget] = useState({})
+  const [tradeState, setTradeState] = useState({})
   const [newRoster, setNewRoster] = useState({
     managerId: managers[0]?.id ?? '',
     playerName: '',
@@ -33,6 +33,14 @@ function RosterManager({ seasonId, managers, token }) {
 
   function managerName(managerId) {
     return managers.find((m) => m.id === managerId)?.name ?? 'Unknown'
+  }
+
+  function tradeStateFor(rosterId) {
+    return tradeState[rosterId] ?? { toManagerId: '', cashAmount: '0', cashDirection: 'b_pays_a', force: false }
+  }
+
+  function updateTradeState(rosterId, patch) {
+    setTradeState((prev) => ({ ...prev, [rosterId]: { ...tradeStateFor(rosterId), ...patch } }))
   }
 
   async function handleAdd(event) {
@@ -99,13 +107,34 @@ function RosterManager({ seasonId, managers, token }) {
   }
 
   async function handleTrade(rosterId) {
-    const toManagerId = tradeTarget[rosterId]
-    if (!toManagerId) return
+    const state = tradeStateFor(rosterId)
+    if (!state.toManagerId) return
+
+    const cash = Number(state.cashAmount) || 0
+    if (cash > 0 && state.force) {
+      const confirmed = window.confirm(
+        `Force this trade through with $${cash} cash, bypassing cap validation? This will be flagged in the history log.`,
+      )
+      if (!confirmed) return
+    }
+
     setActionError('')
     try {
       await authFetch('/api/commissioner/actions', token, {
         method: 'POST',
-        body: JSON.stringify({ action: 'trade', rosterId, toManagerId }),
+        body: JSON.stringify({
+          action: 'trade',
+          rosterId,
+          toManagerId: state.toManagerId,
+          cashAmount: cash,
+          cashDirection: state.cashDirection,
+          force: state.force,
+        }),
+      })
+      setTradeState((prev) => {
+        const next = { ...prev }
+        delete next[rosterId]
+        return next
       })
       await loadRosters()
     } catch (err) {
@@ -218,22 +247,58 @@ function RosterManager({ seasonId, managers, token }) {
                     <button type="button" onClick={() => startEdit(roster)}>
                       Edit
                     </button>
-                    <select
-                      value={tradeTarget[roster.id] ?? ''}
-                      onChange={(e) => setTradeTarget({ ...tradeTarget, [roster.id]: e.target.value })}
-                    >
-                      <option value="">Trade to…</option>
-                      {managers
-                        .filter((m) => m.id !== roster.manager_id)
-                        .map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.name}
-                          </option>
-                        ))}
-                    </select>
-                    <button type="button" onClick={() => handleTrade(roster.id)} disabled={!tradeTarget[roster.id]}>
-                      Trade
-                    </button>
+
+                    <div>
+                      <select
+                        value={tradeStateFor(roster.id).toManagerId}
+                        onChange={(e) => updateTradeState(roster.id, { toManagerId: e.target.value })}
+                      >
+                        <option value="">Trade to…</option>
+                        {managers
+                          .filter((m) => m.id !== roster.manager_id)
+                          .map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name}
+                            </option>
+                          ))}
+                      </select>
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="Cash included"
+                        style={{ width: '7em' }}
+                        value={tradeStateFor(roster.id).cashAmount}
+                        onChange={(e) => updateTradeState(roster.id, { cashAmount: e.target.value })}
+                      />
+                      <select
+                        value={tradeStateFor(roster.id).cashDirection}
+                        onChange={(e) => updateTradeState(roster.id, { cashDirection: e.target.value })}
+                      >
+                        <option value="a_pays_b">Team A pays Team B</option>
+                        <option value="b_pays_a">Team B pays Team A</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => handleTrade(roster.id)}
+                        disabled={!tradeStateFor(roster.id).toManagerId}
+                      >
+                        Trade
+                      </button>
+
+                      <div>
+                        <label style={{ fontSize: '0.85em', color: '#888' }}>
+                          <input
+                            type="checkbox"
+                            checked={tradeStateFor(roster.id).force}
+                            onChange={(e) => updateTradeState(roster.id, { force: e.target.checked })}
+                          />{' '}
+                          Force trade (override cap check)
+                          <br />
+                          Override cap validation — only use if league has approved this trade out of band.
+                        </label>
+                      </div>
+                    </div>
+
                     <button type="button" onClick={() => handleDrop(roster.id)}>
                       Drop
                     </button>

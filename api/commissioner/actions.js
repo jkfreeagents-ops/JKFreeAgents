@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '../_lib/supabaseAdmin.js'
 import { requireRole } from '../_lib/requireRole.js'
+import { resolveCashParties, buildTradeDescription } from '../_lib/tradeCash.js'
 
 // Single endpoint for cap/drop/trade commissioner actions — merged from
 // separate files to stay under Vercel's Hobby plan's 12-serverless-function
@@ -138,11 +139,30 @@ async function dropPlayer(req, res) {
 // reassigns manager_id. orig_owner_id/orig_salary are set once (on the
 // first trade) and never overwritten by later trades, so they always point
 // back to the true original owner/salary for keeper and drop-refund math.
+//
+// Optional cash: cashDirection 'b_pays_a' is the classic "cash for player"
+// (the manager receiving the player pays); 'a_pays_b' is the giving
+// manager sweetening the deal. Unless force is true, the paying manager's
+// cap is validated *before* any write happens — a rejected trade leaves
+// nothing in the database. force skips that check but always leaves an
+// audit trail in the history description.
 async function tradePlayer(req, res) {
-  const { rosterId, toManagerId } = req.body ?? {}
+  const { rosterId, toManagerId, cashAmount, cashDirection, force } = req.body ?? {}
 
   if (!rosterId || !toManagerId) {
     return res.status(400).json({ error: 'rosterId and toManagerId are required' })
+  }
+
+  let cash = 0
+  if (cashAmount != null && cashAmount !== '') {
+    const parsed = Number(cashAmount)
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      return res.status(400).json({ error: 'cashAmount must be a non-negative number' })
+    }
+    cash = parsed
+  }
+  if (cash > 0 && cashDirection !== 'a_pays_b' && cashDirection !== 'b_pays_a') {
+    return res.status(400).json({ error: 'cashDirection must be "a_pays_b" or "b_pays_a" when cashAmount is set' })
   }
 
   const { data: roster, error: fetchError } = await supabaseAdmin
@@ -162,6 +182,36 @@ async function tradePlayer(req, res) {
     return res.status(400).json({ error: 'Player is already on that roster' })
   }
 
+  const fromManagerId = roster.manager_id
+  const { payingManagerId, receivingManagerId } = resolveCashParties(fromManagerId, toManagerId, cashDirection)
+
+  if (cash > 0 && !force) {
+    const { data: payingCap, error: capError } = await supabaseAdmin
+      .from('caps')
+      .select('amount')
+      .eq('season_id', roster.season_id)
+      .eq('manager_id', payingManagerId)
+      .maybeSingle()
+
+    if (capError) {
+      console.error('trade cap check failed', capError)
+      return res.status(500).json({ error: 'Trade failed' })
+    }
+
+    const available = payingCap?.amount ?? 0
+    if (available < cash) {
+      const { data: payingManager } = await supabaseAdmin
+        .from('managers')
+        .select('name')
+        .eq('id', payingManagerId)
+        .maybeSingle()
+
+      return res.status(400).json({
+        error: `Trade rejected — ${payingManager?.name ?? 'That manager'} only has $${available} available and cannot send $${cash}.`,
+      })
+    }
+  }
+
   const { data: updated, error: updateError } = await supabaseAdmin
     .from('rosters')
     .update({
@@ -179,11 +229,55 @@ async function tradePlayer(req, res) {
     return res.status(500).json({ error: 'Trade failed' })
   }
 
+  if (cash > 0) {
+    const { data: payingCap } = await supabaseAdmin
+      .from('caps')
+      .select('amount')
+      .eq('season_id', roster.season_id)
+      .eq('manager_id', payingManagerId)
+      .maybeSingle()
+
+    if (payingCap) {
+      await supabaseAdmin
+        .from('caps')
+        .update({ amount: payingCap.amount - cash })
+        .eq('season_id', roster.season_id)
+        .eq('manager_id', payingManagerId)
+    }
+
+    const { data: receivingCap } = await supabaseAdmin
+      .from('caps')
+      .select('amount')
+      .eq('season_id', roster.season_id)
+      .eq('manager_id', receivingManagerId)
+      .maybeSingle()
+
+    if (receivingCap) {
+      await supabaseAdmin
+        .from('caps')
+        .update({ amount: receivingCap.amount + cash })
+        .eq('season_id', roster.season_id)
+        .eq('manager_id', receivingManagerId)
+    }
+  }
+
+  const { data: fromManager } = await supabaseAdmin.from('managers').select('name').eq('id', fromManagerId).maybeSingle()
+  const { data: toManager } = await supabaseAdmin.from('managers').select('name').eq('id', toManagerId).maybeSingle()
+
+  const description = buildTradeDescription({
+    fromName: fromManager?.name ?? 'Unknown',
+    toName: toManager?.name ?? 'Unknown',
+    playerName: roster.player_name,
+    cash,
+    cashDirection,
+    force: Boolean(force),
+  })
+
   await supabaseAdmin.from('history').insert({
     season_id: roster.season_id,
     manager_id: toManagerId,
     type: 'commissioner_trade',
-    description: `Commissioner traded ${roster.player_name} to a new roster`,
+    description,
   })
 
   return res.status(200).json({ roster: updated })
