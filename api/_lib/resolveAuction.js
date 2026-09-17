@@ -36,6 +36,19 @@ export async function resolveAuction(seasonId) {
   // breaking ties) — the first entry per group is the winner.
   const groups = groupOpenBidsByPlayer(openBids)
 
+  const { data: allManagers, error: managersError } = await supabaseAdmin.from('managers').select('id, name, email')
+
+  if (managersError) {
+    console.error('resolveAuction managers lookup failed', managersError)
+    throw new Error('Resolution failed')
+  }
+
+  const nameById = new Map(allManagers.map((m) => [m.id, m.name]))
+
+  // One timestamp for the whole batch — lets later tooling (Reverse Award,
+  // $2 consolation tracking) identify "everything from this resolution."
+  const resolvedAt = new Date().toISOString()
+
   const results = []
   const managerResults = new Map()
 
@@ -77,7 +90,7 @@ export async function resolveAuction(seasonId) {
         .eq('manager_id', winnerBid.manager_id)
     }
 
-    await supabaseAdmin.from('bids').update({ status: 'won' }).eq('id', winnerBid.id)
+    await supabaseAdmin.from('bids').update({ status: 'won', resolved_at: resolvedAt }).eq('id', winnerBid.id)
 
     let refundAmount = null
     let refundManagerId = null
@@ -136,7 +149,10 @@ export async function resolveAuction(seasonId) {
     }
 
     for (const loserBid of loserBids) {
-      await supabaseAdmin.from('bids').update({ status: 'lost' }).eq('id', loserBid.id)
+      await supabaseAdmin
+        .from('bids')
+        .update({ status: 'lost', resolved_at: resolvedAt, consolation_status: 'pending' })
+        .eq('id', loserBid.id)
       recordFor(loserBid.manager_id, 'lost', {
         playerName,
         amount: loserBid.amount,
@@ -146,9 +162,10 @@ export async function resolveAuction(seasonId) {
 
     results.push({
       playerName,
-      winner: { managerId: winnerBid.manager_id, amount: winnerBid.amount },
+      winner: { managerId: winnerBid.manager_id, name: nameById.get(winnerBid.manager_id), amount: winnerBid.amount },
       losers: loserBids.map((b) => ({ managerId: b.manager_id, amount: b.amount })),
       refund: refundAmount != null ? { managerId: refundManagerId, amount: refundAmount } : null,
+      totalBids: bids.length,
     })
   }
 
@@ -159,22 +176,16 @@ export async function resolveAuction(seasonId) {
     description: `Auction resolved: ${results.length} player(s) awarded`,
   })
 
-  const { data: allManagers, error: managersError } = await supabaseAdmin.from('managers').select('id, name, email')
-
   const emails = []
 
-  if (managersError) {
-    console.error('resolveAuction managers lookup for email failed', managersError)
-  } else {
-    // Resend caps at 10 requests/second — a tight sequential loop over a
-    // dozen-plus managers can outrun that, so space sends out a bit.
-    for (const manager of allManagers) {
-      const outcome = managerResults.get(manager.id)
-      const html = buildResolutionEmailHtml({ manager, outcome, results })
-      const sendResult = await sendEmail({ to: manager.email, subject: 'Waiver auction results', html })
-      emails.push({ managerId: manager.id, ...sendResult })
-      await sleep(120)
-    }
+  // Resend caps at 10 requests/second — a tight sequential loop over a
+  // dozen-plus managers can outrun that, so space sends out a bit.
+  for (const manager of allManagers) {
+    const outcome = managerResults.get(manager.id)
+    const html = buildResolutionEmailHtml({ manager, outcome, results })
+    const sendResult = await sendEmail({ to: manager.email, subject: 'Waiver auction results', html })
+    emails.push({ managerId: manager.id, ...sendResult })
+    await sleep(120)
   }
 
   return { resolved: results.length, results, emails }
@@ -200,10 +211,11 @@ export function buildResolutionEmailHtml({ manager, outcome, results }) {
   if (lost.length > 0) {
     sections.push(
       `<h3>You lost:</h3><ul>${lost
-        .map((l) => `<li>${escapeHtml(l.playerName)} — your bid $${l.amount}, winning bid $${l.winningAmount}</li>`)
-        .join(
-          '',
-        )}</ul><p>You're eligible for a $2 consolation pickup on any player still available in the waiver pool.</p>`,
+        .map(
+          (l) =>
+            `<li>You lost the bid for ${escapeHtml(l.playerName)} — winner paid $${l.winningAmount}. You are eligible for a $2 consolation pickup.</li>`,
+        )
+        .join('')}</ul>`,
     )
   }
 
@@ -219,10 +231,14 @@ export function buildResolutionEmailHtml({ manager, outcome, results }) {
     sections.push('<p>You had no bids in this cycle.</p>')
   }
 
-  const summaryRows = results
+  // "[Player Name] — won by [Manager Name] for $[amount] ([N] total bids)"
+  // — makes name-mismatch situations (two near-identical player names each
+  // resolving as an uncontested "win") visible from the email alone: a
+  // real auction shows multiple total bids, a typo'd duplicate shows 1.
+  const summaryItems = results
     .map(
       (r) =>
-        `<tr><td>${escapeHtml(r.playerName)}</td><td>$${r.winner.amount}</td><td>${r.losers.length} other bid(s)</td></tr>`,
+        `<li>${escapeHtml(r.playerName)} — won by ${escapeHtml(r.winner.name ?? 'Unknown')} for $${r.winner.amount} (${r.totalBids} total bid${r.totalBids === 1 ? '' : 's'})</li>`,
     )
     .join('')
 
@@ -230,10 +246,7 @@ export function buildResolutionEmailHtml({ manager, outcome, results }) {
     <p>Hi ${escapeHtml(manager.name)},</p>
     ${sections.join('')}
     <h3>Full results</h3>
-    <table border="1" cellpadding="4" cellspacing="0">
-      <thead><tr><th>Player</th><th>Winning bid</th><th>Competing bids</th></tr></thead>
-      <tbody>${summaryRows}</tbody>
-    </table>
+    <ul>${summaryItems}</ul>
   `
 }
 

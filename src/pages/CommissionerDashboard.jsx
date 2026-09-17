@@ -1,11 +1,19 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../context/AuthContext.jsx'
 import { supabase } from '../lib/supabaseClient'
+import WeeklyChecklist from '../components/commissioner/WeeklyChecklist.jsx'
 import RosterManager from '../components/commissioner/RosterManager.jsx'
 import CapManager from '../components/commissioner/CapManager.jsx'
-import ResolveAuction from '../components/commissioner/ResolveAuction.jsx'
 import MergeBidNames from '../components/commissioner/MergeBidNames.jsx'
+import ReverseAward from '../components/commissioner/ReverseAward.jsx'
+import ConsolationPickups from '../components/commissioner/ConsolationPickups.jsx'
 import KeeperRollover from '../components/commissioner/KeeperRollover.jsx'
+
+const TABS = [
+  { id: 'auction', label: 'Auction' },
+  { id: 'teams', label: 'Teams & Caps' },
+  { id: 'season', label: 'Season' },
+]
 
 function CommissionerLoginForm() {
   const [pin, setPin] = useState('')
@@ -72,6 +80,7 @@ function CommissionerDashboardContent() {
   const [season, setSeason] = useState(null)
   const [managers, setManagers] = useState([])
   const [loadError, setLoadError] = useState('')
+  const [activeTab, setActiveTab] = useState('auction')
 
   useEffect(() => {
     let cancelled = false
@@ -119,11 +128,41 @@ function CommissionerDashboardContent() {
           <p>
             Season: {season.name} (cap ${season.cap})
           </p>
-          <RosterManager seasonId={season.id} managers={managers} token={commissionerToken} />
-          <CapManager seasonId={season.id} managers={managers} token={commissionerToken} />
-          <ResolveAuction seasonId={season.id} managers={managers} token={commissionerToken} />
-          <MergeBidNames seasonId={season.id} token={commissionerToken} />
-          <KeeperRollover seasonId={season.id} managers={managers} token={commissionerToken} />
+
+          <WeeklyChecklist
+            seasonId={season.id}
+            managers={managers}
+            token={commissionerToken}
+            onNavigate={setActiveTab}
+          />
+
+          <nav>
+            {TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                disabled={activeTab === tab.id}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+
+          {activeTab === 'auction' && (
+            <>
+              <RosterManager seasonId={season.id} managers={managers} token={commissionerToken} />
+              <MergeBidNames seasonId={season.id} token={commissionerToken} />
+              <ReverseAward seasonId={season.id} token={commissionerToken} />
+              <ConsolationPickups seasonId={season.id} token={commissionerToken} />
+            </>
+          )}
+
+          {activeTab === 'teams' && <CapManager seasonId={season.id} managers={managers} token={commissionerToken} />}
+
+          {activeTab === 'season' && (
+            <KeeperRollover seasonId={season.id} managers={managers} token={commissionerToken} />
+          )}
         </>
       )}
     </section>

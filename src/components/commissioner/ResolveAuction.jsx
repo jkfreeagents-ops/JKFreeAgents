@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { authFetch } from '../../lib/api'
 
-function ResolveAuction({ seasonId, managers, token }) {
+function ResolveAuction({ seasonId, managers, token, onResolved }) {
   const [resolving, setResolving] = useState(false)
   const [error, setError] = useState('')
   const [summary, setSummary] = useState(null)
@@ -23,6 +23,7 @@ function ResolveAuction({ seasonId, managers, token }) {
         body: JSON.stringify({ seasonId }),
       })
       setSummary(body)
+      onResolved?.()
     } catch (err) {
       setError(err.message)
     } finally {

@@ -137,7 +137,16 @@ create table if not exists bids (
   orig_salary        numeric,
   dropped_player_id  uuid references dropped_players(id) on delete set null,
   submitted_at       timestamptz not null default now(),
-  status             bid_status not null default 'open'
+  status             bid_status not null default 'open',
+  -- Set (once, by resolveAuction) when a bid transitions to 'won'/'lost' —
+  -- lets later tooling identify "everything from the most recent
+  -- resolution" without a separate batch/run table. Null for open/cancelled.
+  resolved_at        timestamptz,
+  -- Only meaningful for status='lost': null (not yet decided), 'pending',
+  -- 'claimed', or 'waived' — tracks the $2 consolation pickup per manager
+  -- per resolution. Not DB-constrained; validated in application code,
+  -- consistent with how the rest of this schema handles small enums.
+  consolation_status text
 );
 
 create index if not exists idx_bids_season_status
